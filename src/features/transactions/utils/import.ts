@@ -1,4 +1,5 @@
 import { normalizeDecimalInput } from '@/shared/utils/decimal';
+import { currencyCatalogCode } from '@/shared/utils/currencyName';
 import type {
  Currency,
  ImportMappingState,
@@ -152,7 +153,9 @@ export function normalizeClientNameForCurrencySuffix(name: string, currency: Cur
   SAR: ['sar', 'riyal', 'ريال'],
  };
 
- const aliases = [currency.code, currency.name, currency.symbol, ...(currencyAliasesByCode[currency.code] || [])]
+ // Aliases follow the catalog code, so a renamed currency (TRY shown as "TL") keeps "lira" etc.
+ const catalogCode = currencyCatalogCode(currency);
+ const aliases = [currency.code, catalogCode ?? '', currency.name, currency.symbol, ...((catalogCode && currencyAliasesByCode[catalogCode]) || [])]
   .map((alias) => toImportString(alias).toLowerCase())
   .filter((alias, index, list) => alias.length > 0 && list.indexOf(alias) === index)
   .sort((left, right) => right.length - left.length);

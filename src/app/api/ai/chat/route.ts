@@ -6,6 +6,7 @@ import { authOptions } from '@/server/auth-options';
 import { AI_MODEL, AI_THINKING_CONFIG } from '@/server/ai-config';
 import { filterRealClientAccounts } from '@/shared/utils/systemAccounts';
 import { computeAccountBalances } from '@/shared/utils/accountBalances';
+import { localizedCurrencyName } from '@/shared/utils/currencyName';
 import type { Client, ClientAccount, Currency, Transaction } from '@/shared/types';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const authDb = require('@/server/auth-db');
@@ -35,21 +36,6 @@ const LANGUAGE_NAMES: Record<string, string> = {
  fr: 'French',
 };
 
-// A reply here can be read aloud by speech synthesis (see AiChatPanel's voice-question flow), so
-// a currency code like "MAD" — which the client's own getLocalizedCurrencyName equivalent avoids
-// in the ledger UI (src/app/[[...section]]/page.tsx) — must not reach the model as the only way
-// to name a currency. Same Intl.DisplayNames approach, run server-side per response language.
-function getLocalizedCurrencyName(code: string, fallbackName: string, locale: string): string {
- try {
-  if (typeof Intl.DisplayNames === 'function') {
-   const localized = new Intl.DisplayNames([locale], { type: 'currency' }).of(code);
-   if (localized) return localized;
-  }
- } catch {
-  // ignore and fall back to the stored name
- }
- return fallbackName || code;
-}
 
 function createAppLike(workspaceId: string, userId: string, role: string) {
  return {
@@ -288,8 +274,14 @@ export async function POST(request: NextRequest) {
 
   const locale = body.language ?? 'en';
   const languageName = LANGUAGE_NAMES[locale] ?? LANGUAGE_NAMES.en;
-  const currencyNameByCode = new Map((currencies as Currency[]).map((c) => [c.code, c.name]));
-  const currencyName = (code: string) => getLocalizedCurrencyName(code, currencyNameByCode.get(code) ?? code, locale);
+  // A reply here can be read aloud by speech synthesis (see AiChatPanel's voice-question flow), so
+  // a currency code like "MAD" must not reach the model as the only way to name a currency: the
+  // same localized name the app shows (by catalog code, so a renamed currency keeps it).
+  const currencyByCode = new Map((currencies as Currency[]).map((c) => [c.code, c]));
+  const currencyName = (code: string) => {
+   const currency = currencyByCode.get(code);
+   return currency ? localizedCurrencyName(currency, locale) : code;
+  };
   const client = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
   const tools = [{ functionDeclarations: [GET_BALANCES_TOOL, GET_ORGANIZATION_BALANCES_TOOL, LIST_TRANSACTIONS_TOOL] }];
 

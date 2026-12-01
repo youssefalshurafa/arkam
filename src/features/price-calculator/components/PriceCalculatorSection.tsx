@@ -13,6 +13,7 @@ import {
  type PriceCalculatorRate,
 } from '@/shared/lib/localStorage';
 import type { Currency } from '@/shared/types';
+import { currencyCatalogCode } from '@/shared/utils/currencyName';
 import { usePriceCalculatorStore } from '../store/priceCalculatorStore';
 import { computePrice, type RateQuote } from '../utils/priceCalc';
 
@@ -21,8 +22,9 @@ type PriceCalculatorSectionProps = {
  currencies: Currency[];
 };
 
-const DEFAULT_FOREIGN_CODE = 'AED';
-const DEFAULT_BRIDGE_CODE = 'USD';
+// Catalog codes: the defaults follow these currencies even after they're renamed (USD shown as "$").
+const DEFAULT_FOREIGN_CATALOG_CODE = 'AED';
+const DEFAULT_BRIDGE_CATALOG_CODE = 'USD';
 
 const fieldClassName = 'rounded border border-border-strong bg-surface px-3 py-2 text-sm text-fg outline-none ring-blue-300 focus:ring';
 // A bordered group (chip | input | chip) that rings as a whole when its input is focused.
@@ -151,7 +153,11 @@ export default function PriceCalculatorSection({ currencies }: PriceCalculatorSe
  const selectDir = language === 'ar' ? 'rtl' : 'ltr';
 
  const mainCurrency = currencies.find((c) => c.isMain === 1);
- const mainCode = mainCurrency?.code ?? 'USD';
+ // What the catalog's USD / AED are called in this workspace (their code, unless renamed).
+ const codeForCatalog = (catalogCode: string) => currencies.find((c) => currencyCatalogCode(c) === catalogCode)?.code ?? catalogCode;
+ const usdCode = codeForCatalog(DEFAULT_BRIDGE_CATALOG_CODE);
+ const defaultForeignCode = codeForCatalog(DEFAULT_FOREIGN_CATALOG_CODE);
+ const mainCode = mainCurrency?.code ?? usdCode;
  const nameOf = (code: string) => currencies.find((c) => c.code === code)?.name;
 
  const foreignOptions = useMemo(() => currencies.filter((c) => c.isEnabled === 1 && c.isMain !== 1), [currencies]);
@@ -171,7 +177,7 @@ export default function PriceCalculatorSection({ currencies }: PriceCalculatorSe
  // The picked currency may have been disabled since; fall back to AED, then the first option.
  const foreignCurrency =
   foreignOptions.find((c) => c.code === pickedCode) ??
-  foreignOptions.find((c) => c.code === DEFAULT_FOREIGN_CODE) ??
+  foreignOptions.find((c) => c.code === defaultForeignCode) ??
   foreignOptions[0];
  const foreignCode = foreignCurrency?.code ?? '';
 
@@ -179,15 +185,15 @@ export default function PriceCalculatorSection({ currencies }: PriceCalculatorSe
  // currency itself — "direct", a single rate with nothing in between. The foreign currency
  // can't be its own bridge (that would just be "direct" again).
  const bridgeOptions = useMemo(() => {
-  const codes = [DEFAULT_BRIDGE_CODE, ...foreignOptions.map((c) => c.code)];
+  const codes = [usdCode, ...foreignOptions.map((c) => c.code)];
   return [...new Set(codes)].filter((code) => code !== foreignCode && code !== mainCode);
- }, [foreignOptions, foreignCode, mainCode]);
+ }, [usdCode, foreignOptions, foreignCode, mainCode]);
  const storedBridge = bridges[foreignCode];
  const bridge =
   storedBridge && (storedBridge === mainCode || bridgeOptions.includes(storedBridge))
    ? storedBridge
-   : bridgeOptions.includes(DEFAULT_BRIDGE_CODE)
-     ? DEFAULT_BRIDGE_CODE
+   : bridgeOptions.includes(usdCode)
+     ? usdCode
      : mainCode;
  const direct = bridge === mainCode;
 
@@ -197,7 +203,7 @@ export default function PriceCalculatorSection({ currencies }: PriceCalculatorSe
   const key = priceCalculatorPairKey(code, bridge);
   const stored = rates[key];
   if (stored && (stored.base === code || stored.base === bridge)) return stored;
-  if (key === priceCalculatorPairKey(mainCode, 'USD') && legacyMainPerUsd) return { base: 'USD', value: legacyMainPerUsd };
+  if (key === priceCalculatorPairKey(mainCode, usdCode) && legacyMainPerUsd) return { base: usdCode, value: legacyMainPerUsd };
   return { base: defaultBase, value: '' };
  };
  // Defaults follow how rates are usually quoted: against a bridge, "1 USD = 3.67 AED"; direct,
@@ -210,7 +216,7 @@ export default function PriceCalculatorSection({ currencies }: PriceCalculatorSe
  // The commission is stored signed (the app-wide convention: the sign is the direction), but
  // shown as a magnitude plus an explicit Add / Deduct choice, which is easier to read than a sign.
  // It is kept per route: SAR through USD and SAR through AED are different deals.
- const commissionRaw = (commissions[priceCalculatorRouteKey(foreignCode, bridge)] ?? (bridge === 'USD' ? legacyCommission : '')).trim();
+ const commissionRaw = (commissions[priceCalculatorRouteKey(foreignCode, bridge)] ?? (bridge === usdCode ? legacyCommission : '')).trim();
  const commissionDeduct = commissionRaw.startsWith('-');
  const commissionMagnitude = commissionRaw.replace(/^-/, '');
  const writeCommission = (deduct: boolean, magnitude: string) => setCommission(foreignCode, bridge, `${deduct ? '-' : ''}${magnitude}`);

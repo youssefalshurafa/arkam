@@ -152,6 +152,11 @@ export const actionSchemas: Record<string, z.ZodType> = {
 
  saveWriteOffMargin: z.object({ currencyId: id, threshold: looseNumber }),
 
+ /** db.js checks the code's format and uniqueness and phrases those errors for the user. */
+ createCurrency: z.object({ code: z.string(), name: z.string(), symbol: opt(z.string()) }),
+ /** Partial: an absent field keeps its stored value. */
+ updateCurrency: z.object({ id, code: z.string().optional(), name: z.string().optional(), symbol: z.string().optional() }),
+
  /** db.js normalizes color to a known key and caps content length; these only reject wrong types. */
  createStickyNote: z.object({ content: opt(z.string()), color: opt(z.string()) }),
  updateStickyNote: z.object({ id, content: z.string().optional(), color: z.string().optional() }),

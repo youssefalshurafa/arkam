@@ -116,9 +116,15 @@ export type TreasuryBalanceEntry = {
 
 export type Currency = {
  id: number;
+ /** What the app shows; renameable (TRY shown as "TL"). */
  code: string;
  name: string;
  symbol: string;
+ /**
+  * The built-in catalog code this row was seeded as, which localized names are looked up by;
+  * null for a custom currency. Read it through currencyCatalogCode(): older cached rows lack it.
+  */
+ catalogCode?: string | null;
  isEnabled: number;
  isMain: number;
  createdAt: string;

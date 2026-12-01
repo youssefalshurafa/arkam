@@ -484,8 +484,7 @@ export async function POST(request: NextRequest) {
    case 'listCurrencies':
     return NextResponse.json(await db.listCurrencies(appLike));
    case 'createCurrency':
-    await db.createCurrency(appLike, payload);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(await db.createCurrency(appLike, payload));
    case 'updateCurrency':
     await db.updateCurrency(appLike, payload);
     return NextResponse.json({ ok: true });
