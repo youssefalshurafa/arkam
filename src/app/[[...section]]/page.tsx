@@ -1649,13 +1649,11 @@ function AuthenticatedHome() {
   ...(isEditorRole ? [] : [{ key: 'danger' as const, label: t('settings_danger_title'), icon: 'settings' as IconName }]),
  ];
 
- const getLocalizedCurrencyName = (currencyCode: string, fallbackName: string) => localizedCurrencyName(currencyCode, fallbackName, language);
-
  const localizedCurrencies = useMemo(
   () =>
    currencies.map((currency) => ({
     ...currency,
-    name: getLocalizedCurrencyName(currency.code, currency.name),
+    name: localizedCurrencyName(currency, language),
    })),
   [currencies, language],
  );

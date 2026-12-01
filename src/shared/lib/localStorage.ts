@@ -758,6 +758,61 @@ export function saveFirstGroupSize(currencyCode: string, size: number) {
  else next[currencyCode] = size;
  saveNumberGrouping(next);
 }
+
+// Moves every entry whose key or value names `from` over to `to`. Entries that move are written
+// after the untouched ones, so they win over a stale entry already sitting under the new key.
+function rekeyMap<T>(map: Record<string, T>, rekey: (key: string) => string, revalue: (value: T) => T): { map: Record<string, T>; changed: boolean } {
+ const kept: Record<string, T> = {};
+ const moved: Record<string, T> = {};
+ for (const [key, value] of Object.entries(map)) {
+  const nextKey = rekey(key);
+  const nextValue = revalue(value);
+  if (nextKey !== key || nextValue !== value) moved[nextKey] = nextValue;
+  else kept[key] = value;
+ }
+ return { map: { ...kept, ...moved }, changed: Object.keys(moved).length > 0 };
+}
+
+/**
+ * The Price Calculator's saved state with currency code `from` renamed to `to` everywhere it
+ * appears (picked currency, bridges, pair-keyed rates and their base, route-keyed commissions), or
+ * null when nothing mentions `from`.
+ */
+export function renameCurrencyInPriceCalculator(state: StoredPriceCalculator, from: string, to: string): StoredPriceCalculator | null {
+ const swap = (code: string) => (code === from ? to : code);
+ const bridges = rekeyMap(state.bridges, swap, swap);
+ const rates = rekeyMap(
+  state.rates,
+  (key) => {
+   const [a, b, ...rest] = key.split('|');
+   return b === undefined || rest.length ? key : priceCalculatorPairKey(swap(a), swap(b));
+  },
+  (rate) => (rate.base === from ? { ...rate, base: to } : rate),
+ );
+ const commissions = rekeyMap(state.commissions, (key) => key.split('>').map(swap).join('>'), (value) => value);
+ const foreignCode = swap(state.foreignCode);
+ if (!bridges.changed && !rates.changed && !commissions.changed && foreignCode === state.foreignCode) return null;
+ return { ...state, foreignCode, bridges: bridges.map, rates: rates.map, commissions: commissions.map };
+}
+
+/**
+ * Renaming a currency's code (Settings → Currencies) re-keys this user's code-keyed preferences so
+ * they follow the currency: the PDF digit grouping and the Price Calculator's rates, bridges and
+ * commissions. Everything else points at currencies by id. Other workspace members' own copies
+ * keep the old code until they set them again. Saves (and so syncs) only what actually changed;
+ * the caller re-hydrates the Price Calculator store.
+ */
+export function renameCurrencyCodeInSettings(from: string, to: string) {
+ if (typeof window === 'undefined' || !from || !to || from === to) return;
+ const grouping = getStoredNumberGrouping();
+ if (from in grouping) {
+  grouping[to] = grouping[from];
+  delete grouping[from];
+  saveNumberGrouping(grouping);
+ }
+ const priceCalculator = renameCurrencyInPriceCalculator(getStoredPriceCalculator(), from, to);
+ if (priceCalculator) savePriceCalculator(priceCalculator);
+}
 // The ledger export dialog's "round the final balance" step: the suggested closing figure is the
 // nearest multiple of this. The last pick is remembered for every later export; per-user
 // (sharedTableSettings) like the other personal PDF preferences.

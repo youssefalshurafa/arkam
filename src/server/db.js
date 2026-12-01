@@ -176,22 +176,25 @@ async function seedCurrenciesForSchema(schema, executor) {
         // round-trips to a remote (Neon) Postgres was slow and, on a cold/flaky connection,
         // liable to fail partway — which left the catalog under-seeded. One round-trip is
         // both far faster and atomic. (~160 rows × 3 params is well under Postgres's 65535
-        // bound-parameter limit.) ON CONFLICT preserves each currency's is_enabled/is_main.
+        // bound-parameter limit.)
+        //
+        // ON CONFLICT DO NOTHING (no target, so it covers both the code and the catalog_code
+        // unique index) only fills in what's missing: a row that already exists keeps its
+        // is_enabled/is_main AND whatever the user edited on it. Matching on catalog_code is what
+        // keeps a renamed currency (TRY shown as "TL") from being re-inserted under its old code.
         const valueTuples = [];
         const params = [];
         all.forEach(({ code, name, symbol }, index) => {
             const base = index * 3;
-            valueTuples.push(`($${base + 1}, $${base + 2}, $${base + 3})`);
+            valueTuples.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 1})`);
             params.push(code, name, symbol);
         });
 
         await query(
             `
-                INSERT INTO ${schema}.currencies (code, name, symbol)
+                INSERT INTO ${schema}.currencies (code, name, symbol, catalog_code)
                 VALUES ${valueTuples.join(', ')}
-                ON CONFLICT (code) DO UPDATE SET
-                    name = EXCLUDED.name,
-                    symbol = EXCLUDED.symbol
+                ON CONFLICT DO NOTHING
             `,
             params,
             executor,
@@ -204,7 +207,7 @@ async function seedCurrenciesForSchema(schema, executor) {
     const enabledMainCount = Number((await query(`SELECT COUNT(*) AS count FROM ${schema}.currencies WHERE is_enabled = TRUE AND is_main = TRUE`, [], executor)).rows[0]?.count || 0);
 
     if (enabledCount > 0 && enabledMainCount === 0) {
-        const setUsdAsMain = await query(`UPDATE ${schema}.currencies SET is_main = TRUE WHERE is_enabled = TRUE AND code = $1`, ['USD'], executor);
+        const setUsdAsMain = await query(`UPDATE ${schema}.currencies SET is_main = TRUE WHERE is_enabled = TRUE AND catalog_code = $1`, ['USD'], executor);
 
         if (!setUsdAsMain.rowCount) {
             await query(
@@ -916,6 +919,7 @@ async function listCurrencies(app) {
             code,
             name,
             symbol,
+            catalog_code AS "catalogCode",
             CASE WHEN is_enabled THEN 1 ELSE 0 END AS "isEnabled",
             CASE WHEN is_main THEN 1 ELSE 0 END AS "isMain",
             created_at AS "createdAt"
@@ -946,7 +950,7 @@ async function disableCurrency(app, currencyId) {
         const mainCount = Number((await query(`SELECT COUNT(*) AS count FROM ${schema}.currencies WHERE is_enabled = TRUE AND is_main = TRUE`, [], client)).rows[0]?.count || 0);
 
         if (!mainCount) {
-            const setUsdAsMain = await query(`UPDATE ${schema}.currencies SET is_main = TRUE WHERE is_enabled = TRUE AND code = $1`, ['USD'], client);
+            const setUsdAsMain = await query(`UPDATE ${schema}.currencies SET is_main = TRUE WHERE is_enabled = TRUE AND catalog_code = $1`, ['USD'], client);
 
             if (!setUsdAsMain.rowCount) {
                 await query(
@@ -969,33 +973,93 @@ async function disableCurrency(app, currencyId) {
     });
 }
 
-async function createCurrency(app, currency) {
-    if (!currency.code?.trim() || !currency.name?.trim()) {
-        throw new Error('Currency code and name are required.');
-    }
+// A currency's code is what every table, ledger, PDF and export shows, so it can be renamed
+// (e.g. TRY shown as "TL") and custom currencies pick their own. Letters/digits of any script plus
+// $ . _ - only: no spaces, and none of the "|" / ">" the price calculator's per-user keys use as
+// separators. Mirrored client-side in src/shared/utils/currencyCode.ts (same rule, localized message).
+const CURRENCY_CODE_PATTERN = /^[\p{L}\p{N}$._-]{1,10}$/u;
 
-    const { schema } = await getSchemaInfo(app);
-    await query(
-        `INSERT INTO ${schema}.currencies (code, name, symbol) VALUES ($1, $2, $3)`,
-        [currency.code.trim().toUpperCase(), currency.name.trim(), currency.symbol?.trim() || ''],
-    );
+function normalizeCurrencyCode(raw) {
+    const code = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+    if (!CURRENCY_CODE_PATTERN.test(code)) {
+        throw new Error('A currency code is 1-10 letters or digits, with no spaces.');
+    }
+    return code;
 }
 
+async function withCurrencyCodeConflictMessage(code, run) {
+    try {
+        return await run();
+    } catch (error) {
+        // Only `code` can collide here: catalog_code is never written by create/update.
+        if (error?.code === '23505') {
+            throw new Error(`Another currency already uses the code ${code}.`);
+        }
+        throw error;
+    }
+}
+
+// A custom currency: one the built-in catalog doesn't have (catalog_code stays NULL, so its name
+// is shown exactly as typed rather than localized). It goes straight into the used list, and
+// becomes the main currency only if there is none yet — the same rule as enableCurrency.
+async function createCurrency(app, currency) {
+    const code = normalizeCurrencyCode(currency?.code);
+    const name = typeof currency?.name === 'string' ? currency.name.trim() : '';
+    if (!name) {
+        throw new Error('Currency code and name are required.');
+    }
+    const symbol = typeof currency?.symbol === 'string' ? currency.symbol.trim() : '';
+
+    const { schema } = await getSchemaInfo(app);
+    const result = await withCurrencyCodeConflictMessage(code, () =>
+        query(
+            `
+                INSERT INTO ${schema}.currencies (code, name, symbol, is_enabled, is_main)
+                SELECT $1, $2, $3, TRUE, NOT EXISTS (SELECT 1 FROM ${schema}.currencies WHERE is_enabled = TRUE AND is_main = TRUE)
+                RETURNING id
+            `,
+            [code, name, symbol],
+        ),
+    );
+    return { id: result.rows[0].id };
+}
+
+// Partial update: only the fields present in the payload change. Every account, transaction and
+// setting points at the currency by id, so a new code shows up everywhere on the next load; the
+// row's catalog_code is untouched, so a renamed catalog currency keeps its localized name.
 async function updateCurrency(app, currency) {
-    if (!currency.id) {
+    if (!currency?.id) {
         throw new Error('Currency id is required.');
     }
-    if (!currency.code?.trim() || !currency.name?.trim()) {
-        throw new Error('Currency code and name are required.');
+
+    const sets = [];
+    const params = [];
+    let code = '';
+    if (currency.code !== undefined) {
+        code = normalizeCurrencyCode(currency.code);
+        params.push(code);
+        sets.push(`code = $${params.length}`);
+    }
+    if (currency.name !== undefined) {
+        const name = typeof currency.name === 'string' ? currency.name.trim() : '';
+        if (!name) {
+            throw new Error('Currency code and name are required.');
+        }
+        params.push(name);
+        sets.push(`name = $${params.length}`);
+    }
+    if (currency.symbol !== undefined) {
+        params.push(typeof currency.symbol === 'string' ? currency.symbol.trim() : '');
+        sets.push(`symbol = $${params.length}`);
+    }
+    if (!sets.length) {
+        return;
     }
 
     const { schema } = await getSchemaInfo(app);
-    const code = currency.code.trim().toUpperCase();
-    const symbol = currency.symbol?.trim() || '';
-
-    await query(
-        `UPDATE ${schema}.currencies SET code = $1, name = $2, symbol = $3 WHERE id = $4`,
-        [code, currency.name.trim(), symbol, currency.id],
+    params.push(currency.id);
+    await withCurrencyCodeConflictMessage(code, () =>
+        query(`UPDATE ${schema}.currencies SET ${sets.join(', ')} WHERE id = $${params.length}`, params),
     );
 }
 
@@ -2682,6 +2746,18 @@ async function importWorkspaceData(app, backup) {
                 [`${schemaName}.${table}`],
                 client,
             );
+        }
+
+        // Backups from before the catalog_code column carry no such key. Every currency in them
+        // came from the built-in catalog (custom currencies didn't exist yet, nor did renaming),
+        // so each one's catalog code is its own code. Left NULL they'd all read as custom: no
+        // localized names, and a reseed would add a second copy of each.
+        const backupCurrencies = Array.isArray(backup.tables.currencies) ? backup.tables.currencies : [];
+        const legacyCurrencyIds = backupCurrencies
+            .filter((row) => row && typeof row === 'object' && !('catalog_code' in row) && row.id != null)
+            .map((row) => row.id);
+        if (legacyCurrencyIds.length) {
+            await query(`UPDATE ${schema}.currencies SET catalog_code = code WHERE id = ANY($1::int[])`, [legacyCurrencyIds], client);
         }
     });
 

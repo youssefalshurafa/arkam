@@ -296,7 +296,7 @@ export function* excelExportWorkbooks(data: ExcelExportData, options: ExcelExpor
   clientAccountMap: new Map(data.clientAccounts.map((account) => [account.id, account])),
   // Named in the UI language, as the ledger page shows them; computeClientLedgers carries the name
   // onto each ledger.
-  currencyMap: new Map(data.currencies.map((currency) => [currency.id, { ...currency, name: localizedCurrencyName(currency.code, currency.name, options.language) }])),
+  currencyMap: new Map(data.currencies.map((currency) => [currency.id, { ...currency, name: localizedCurrencyName(currency, options.language) }])),
  };
 
  // Folder per organization, named once and reused, so two organizations whose names clean up to

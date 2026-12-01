@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getStoredPriceCalculator, priceCalculatorPairKey, priceCalculatorStorageKey } from './localStorage';
+import {
+ getStoredPriceCalculator,
+ priceCalculatorPairKey,
+ priceCalculatorStorageKey,
+ renameCurrencyInPriceCalculator,
+ type StoredPriceCalculator,
+} from './localStorage';
 
 const withStored = (value: unknown) => {
  const store = new Map([[priceCalculatorStorageKey, JSON.stringify(value)]]);
@@ -60,5 +66,51 @@ describe('getStoredPriceCalculator', () => {
 
  it('pair keys ignore direction', () => {
   expect(priceCalculatorPairKey('USD', 'MAD')).toBe(priceCalculatorPairKey('MAD', 'USD'));
+ });
+});
+
+describe('renameCurrencyInPriceCalculator', () => {
+ const base: StoredPriceCalculator = {
+  foreignCode: 'TRY',
+  amount: '100',
+  decimals: 3,
+  bridges: { TRY: 'USD', SAR: 'AED' },
+  rates: {
+   [priceCalculatorPairKey('TRY', 'USD')]: { base: 'USD', value: '41.2' },
+   [priceCalculatorPairKey('MAD', 'USD')]: { base: 'USD', value: '9.1' },
+  },
+  commissions: { 'TRY>USD': '-0.5', 'SAR>AED': '1' },
+  mainPerUsd: '',
+  commissionPct: '',
+ };
+
+ it('renames a foreign currency in every place it appears, re-sorting pair keys', () => {
+  const next = renameCurrencyInPriceCalculator(base, 'TRY', 'TL');
+  expect(next?.foreignCode).toBe('TL');
+  expect(next?.bridges).toEqual({ SAR: 'AED', TL: 'USD' });
+  // "TL|USD" sorts the same way as "TRY|USD", but a rename can also flip the order.
+  expect(next?.rates).toEqual({ 'MAD|USD': { base: 'USD', value: '9.1' }, 'TL|USD': { base: 'USD', value: '41.2' } });
+  expect(next?.commissions).toEqual({ 'SAR>AED': '1', 'TL>USD': '-0.5' });
+  expect(next?.amount).toBe('100');
+ });
+
+ it('renames a bridge / base currency, including a rate whose base it is', () => {
+  const next = renameCurrencyInPriceCalculator(base, 'USD', '$');
+  expect(next?.bridges).toEqual({ SAR: 'AED', TRY: '$' });
+  expect(next?.rates).toEqual({
+   [priceCalculatorPairKey('TRY', '$')]: { base: '$', value: '41.2' },
+   [priceCalculatorPairKey('MAD', '$')]: { base: '$', value: '9.1' },
+  });
+  expect(next?.commissions).toEqual({ 'SAR>AED': '1', 'TRY>$': '-0.5' });
+  expect(next?.foreignCode).toBe('TRY');
+ });
+
+ it('lets the renamed entry win over a stale one already under the new code', () => {
+  const stale = { ...base, commissions: { ...base.commissions, 'TL>USD': '9' } };
+  expect(renameCurrencyInPriceCalculator(stale, 'TRY', 'TL')?.commissions['TL>USD']).toBe('-0.5');
+ });
+
+ it('returns null when nothing mentions the code', () => {
+  expect(renameCurrencyInPriceCalculator(base, 'CHF', 'FR')).toBeNull();
  });
 });

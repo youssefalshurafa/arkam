@@ -1040,6 +1040,24 @@ async function ensureWorkspaceSchema(workspaceId) {
                 `);
             }
 
+            // One-time: currencies.catalog_code, the built-in catalog code a row was seeded as
+            // (NULL for a custom currency). `code` is what the app shows and can now be renamed
+            // ("TRY" shown as "TL"); catalog_code stays put, so the localized name ("ليرة تركية")
+            // and the reseed's de-duplication still find the currency after a rename. Guarded by
+            // information_schema like the migrations above: on the first run every existing row is
+            // a catalog row (custom currencies didn't exist yet), so each is its own catalog code.
+            const { rows: catalogCodeColumnRows } = await client.query(
+                `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'currencies' AND column_name = 'catalog_code'`,
+                [schemaName],
+            );
+            if (catalogCodeColumnRows.length === 0) {
+                await client.query(`
+                    ALTER TABLE ${schema}.currencies ADD COLUMN catalog_code TEXT;
+                    UPDATE ${schema}.currencies SET catalog_code = code;
+                    CREATE UNIQUE INDEX IF NOT EXISTS currencies_catalog_code_key ON ${schema}.currencies (catalog_code);
+                `);
+            }
+
             // NOTE: the currency catalog (ISO currencies + non-ISO extras like USDT) is
             // intentionally NOT seeded here. It's seeded by the app's reseed path
             // (db.seedCurrenciesForSchema, triggered from useWorkspaceData when the catalog

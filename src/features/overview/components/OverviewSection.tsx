@@ -10,6 +10,7 @@ import { SkBar } from '@/shared/components/skeletons/Skeletons';
 import { panelClassName, mutedPanelClassName } from '@/shared/styles';
 import { renderIcon } from '@/shared/utils/icons';
 import { normalizeDecimalInput } from '@/shared/utils/decimal';
+import { localizedCurrencyName } from '@/shared/utils/currencyName';
 import { formatDateValue, localDateKey } from '@/shared/utils/date';
 import { ContextMenu, useContextMenu } from '@/shared/components/ContextMenu';
 import { anomalyKey, type FlaggedAnomaly } from '@/features/ledger/utils/ledgerAnomalies';
@@ -148,18 +149,6 @@ export default function OverviewSection({
  const jumpToOrgSection = (orgKey: string) => {
   document.getElementById(`overview-org-${orgKey}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   setOrgSearchOpen(false);
- };
-
- // Localized currency display name (depends only on language).
- const getLocalizedCurrencyName = (currencyCode: string, fallbackName: string) => {
-  try {
-   if (typeof Intl.DisplayNames === 'function') {
-    return new Intl.DisplayNames([language], { type: 'currency' }).of(currencyCode) || fallbackName || currencyCode;
-   }
-  } catch {
-   // ignore and fall back to the stored name
-  }
-  return fallbackName || currencyCode;
  };
 
  const overviewCards = [
@@ -722,7 +711,7 @@ export default function OverviewSection({
                    <div className="flex flex-col rounded border border-border bg-surface">
                     <div className="border-b border-border bg-accent-weak px-3 py-2">
                      <p className="text-xs font-semibold uppercase tracking-wide text-accent">
-                      {t('overview_merged_total', { org: orgName, currency: getLocalizedCurrencyName(mainCurrency?.code ?? mainCode, mainCurrency?.name ?? mainCode) })}
+                      {t('overview_merged_total', { org: orgName, currency: mainCurrency ? localizedCurrencyName(mainCurrency, language) : mainCode })}
                      </p>
                     </div>
                     {mergedReady ? (

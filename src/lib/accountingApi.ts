@@ -257,8 +257,10 @@ export const accountingApi = {
  moveAccountTransactions: (payload: { fromAccountId: number; toAccountId: number }) =>
   request<{ ok: true; moved: number }>({ action: 'moveAccountTransactions', payload }),
  listCurrencies: () => request<unknown[]>({ action: 'listCurrencies' }),
- createCurrency: (currency: unknown) => request<{ ok: true }>({ action: 'createCurrency', payload: currency }),
- updateCurrency: (currency: unknown) => request<{ ok: true }>({ action: 'updateCurrency', payload: currency }),
+ /** A custom currency, created already enabled. */
+ createCurrency: (currency: { code: string; name: string; symbol?: string }) => request<{ id: number }>({ action: 'createCurrency', payload: currency }),
+ /** Partial: only the fields given change. */
+ updateCurrency: (currency: { id: number; code?: string; name?: string; symbol?: string }) => request<{ ok: true }>({ action: 'updateCurrency', payload: currency }),
  deleteCurrency: (currencyId: number) => request<{ ok: true }>({ action: 'deleteCurrency', payload: currencyId }),
  deleteAllCurrencies: () => request<{ ok: true }>({ action: 'deleteAllCurrencies' }),
  reseedCurrencies: () => request<{ ok: true }>({ action: 'reseedCurrencies' }),
