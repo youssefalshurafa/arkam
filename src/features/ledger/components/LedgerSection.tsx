@@ -3930,7 +3930,10 @@ export default function LedgerSection(props: LedgerSectionProps) {
                          setLedgerRowClickMode('highlight');
                          setHighlightColorPickerAccountId(null);
                         }}
-                        className="h-5 w-5 shrink-0 cursor-pointer rounded-full border border-border-strong transition hover:scale-110"
+                        aria-pressed={ledgerRowHighlightColor === presetColor}
+                        className={`h-5 w-5 shrink-0 cursor-pointer rounded-full transition hover:scale-110 ${
+                         ledgerRowHighlightColor === presetColor ? 'border-2 border-blue-600' : 'border border-border-strong'
+                        }`}
                         style={{ backgroundColor: presetColor }}
                        />
                       ))}

@@ -272,13 +272,11 @@ function AuthenticatedHome() {
  const setLedgerDateFormat = useLedgerStore((s) => s.setLedgerDateFormat);
  const ledgerHighlightNetChange = useLedgerStore((s) => s.ledgerHighlightNetChange);
  const setLedgerHighlightNetChange = useLedgerStore((s) => s.setLedgerHighlightNetChange);
- const ledgerNetChangeHighlightColor = useLedgerStore((s) => s.ledgerNetChangeHighlightColor);
  const setLedgerNetChangeHighlightColor = useLedgerStore((s) => s.setLedgerNetChangeHighlightColor);
  const ledgerRowHighlightColor = useLedgerStore((s) => s.ledgerRowHighlightColor);
  const setLedgerRowHighlightColor = useLedgerStore((s) => s.setLedgerRowHighlightColor);
  const ledgerRowHighlightPresets = useLedgerStore((s) => s.ledgerRowHighlightPresets);
  const setLedgerRowHighlightPresets = useLedgerStore((s) => s.setLedgerRowHighlightPresets);
- const ledgerRowClickHighlight = useLedgerStore((s) => s.ledgerRowClickHighlight);
  const setLedgerRowClickHighlight = useLedgerStore((s) => s.setLedgerRowClickHighlight);
  const setLedgerRowClickActive = useLedgerStore((s) => s.setLedgerRowClickActive);
  const highlightedLedgerRows = useLedgerStore((s) => s.highlightedLedgerRows);
@@ -1193,21 +1191,15 @@ function AuthenticatedHome() {
   pushUserTableSettings();
  }
 
- // Persist the current client's ledger display settings. `patch` carries the value
- // just changed; the rest come from current state so all three stay in one record.
+ // Persist the current client's ledger display settings. `patch` carries the value just
+ // changed and is merged into the stored record, not this render's state: every setter
+ // persists immediately, so storage is always current, whereas state is stale when two
+ // persists run in one event (picking a highlighter preset in the toolbar popup also
+ // switches to highlight mode — the second write used to put the old color back).
  function persistLedgerSettings(patch: Partial<StoredLedgerSettings>) {
   const clientId = selectedClientForLedger?.id;
   if (!clientId || typeof window === 'undefined') return;
-  const next: StoredLedgerSettings = {
-   decimals: ledgerDecimals,
-   showCurrencySymbol: showLedgerCurrencySymbol,
-   dateFormat: ledgerDateFormat,
-   highlightNetChange: ledgerHighlightNetChange,
-   netChangeHighlightColor: ledgerNetChangeHighlightColor,
-   rowHighlightColor: ledgerRowHighlightColor,
-   rowClickHighlight: ledgerRowClickHighlight,
-   ...patch,
-  };
+  const next: StoredLedgerSettings = { ...getStoredLedgerSettings(clientId), ...patch };
   window.localStorage.setItem(ledgerSettingsStorageKeyPrefix + clientId, JSON.stringify(next));
   pushSharedSettingsIfOwner();
   pushUserTableSettings();
