@@ -186,6 +186,20 @@ export default function LedgerSection(props: LedgerSectionProps) {
   if (el) el.scrollTop = el.scrollHeight;
  }, [selectedClientForLedger?.id, selectedLedgerAccountId]);
 
+ // The scroll-to-end / scroll-to-top buttons move the table box to its last / first
+ // row, and scroll the page along with it so that end of the ledger is on screen:
+ // "end" brings the footer row into view, "top" the toolbar row above the table.
+ // 'nearest' leaves the page alone when that row is already visible.
+ const ledgerTableTopBarRef = useRef<HTMLDivElement | null>(null);
+ const ledgerTableFootRef = useRef<HTMLDivElement | null>(null);
+ const scrollLedgerTable = (to: 'top' | 'end') => {
+  const table = ledgerTableScrollRef.current;
+  if (!table) return;
+  table.scrollTo({ top: to === 'top' ? 0 : table.scrollHeight, behavior: 'smooth' });
+  const pageTarget = (to === 'top' ? ledgerTableTopBarRef.current : ledgerTableFootRef.current) ?? table;
+  pageTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+ };
+
  // This client's own filter bar — each client keeps a separate one (see useLedgerClientFilter).
  const { filter: ledgerFilter, updateFilter: updateLedgerFilter, clearFilter: clearLedgerFilter, isActive: ledgerFilterActive } = useLedgerClientFilter(selectedClientForLedger?.id);
  const { search: ledgerFilterSearch, wholeWord: ledgerFilterWholeWord, tags: ledgerFilterTags, counterparty: ledgerFilterCounterparty, dateFrom: ledgerFilterDateFrom, dateTo: ledgerFilterDateTo } = ledgerFilter;
@@ -1617,7 +1631,7 @@ export default function LedgerSection(props: LedgerSectionProps) {
                 const ledgerStart = (currentLedgerPage - 1) * ledgerPageSize;
                 const broughtForward = currentLedgerPage > 1 ? visible[ledgerStart - 1] : null;
                 return (
-                 <div className="mt-3 mb-2 flex flex-wrap items-center justify-between gap-2">
+                 <div ref={ledgerTableTopBarRef} className="mt-3 mb-2 flex scroll-mt-16 flex-wrap items-center justify-between gap-2 lg:scroll-mt-3">
                   <div className="text-xs text-fg-muted">
                    {showPager
                     ? `${(currentLedgerPage - 1) * ledgerPageSize + 1}–${Math.min(currentLedgerPage * ledgerPageSize, visibleCount)} ${t('pagination_of')} ${visibleCount}`
@@ -1720,7 +1734,7 @@ export default function LedgerSection(props: LedgerSectionProps) {
                     type="button"
                     title={t('ledger_scroll_to_end')}
                     aria-label={t('ledger_scroll_to_end')}
-                    onClick={() => ledgerTableScrollRef.current?.scrollTo({ top: ledgerTableScrollRef.current.scrollHeight, behavior: 'smooth' })}
+                    onClick={() => scrollLedgerTable('end')}
                     className="cursor-pointer rounded border border-border-strong px-2 py-2 text-sm font-semibold text-fg-muted transition hover:bg-surface-hover"
                    >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -3836,7 +3850,7 @@ export default function LedgerSection(props: LedgerSectionProps) {
                 const totalLedgerPages = Math.max(1, Math.ceil(visibleCount / ledgerPageSize));
                 const currentLedgerPage = Math.max(1, Math.min(ledgerPageState[ledger.accountId] ?? 99999, totalLedgerPages));
                 return (
-                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                 <div ref={ledgerTableFootRef} className="mt-2 flex scroll-mb-3 flex-wrap items-center justify-between gap-2">
                   {/* Row-click mode (highlight / copy / sum) + live sum totals, at the foot opposite the pager. */}
                   <div className="flex flex-wrap items-center gap-1.5">
                    <div className="relative flex">
@@ -4170,7 +4184,7 @@ export default function LedgerSection(props: LedgerSectionProps) {
                     type="button"
                     title={t('ledger_scroll_to_top')}
                     aria-label={t('ledger_scroll_to_top')}
-                    onClick={() => ledgerTableScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                    onClick={() => scrollLedgerTable('top')}
                     className="inline-flex h-7 items-center rounded border border-border-strong bg-surface-2 px-2 text-fg-muted transition hover:bg-surface-hover"
                    >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
