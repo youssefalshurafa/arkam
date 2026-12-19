@@ -1147,13 +1147,15 @@ function AuthenticatedHome() {
   setSectionUrl(`/organizations/${organization.id}`, 'push');
  }
 
- // Jumps to the Clients tab with the new-client form pre-scoped to this organization,
- // reusing the existing create-client form/submit path unchanged.
+ // Opens the new-client form pre-scoped to this organization, reusing the existing
+ // create-client form/submit path unchanged. The form lives in Settings → Clients; the
+ // Clients tab itself is read-only, so sending the user there showed no form at all.
  function openAddClientForOrganization(organization: Organization) {
   setClientForm({ ...emptyClientForm(), organizationId: organization.id });
   setOpenAccountOnCreate(true);
   setNewClientAccountDrafts([createNewClientAccountDraft()]);
-  navigateToSection('clients');
+  setSettingsTab('clients');
+  navigateToSection('settings');
  }
 
  function openClientLedger(client: Client, origin: 'clients' | 'organization-clients' = 'clients', accountId?: number | null) {
