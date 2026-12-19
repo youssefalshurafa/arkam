@@ -31,6 +31,9 @@ const fieldClassName = 'rounded border border-border-strong bg-surface px-3 py-2
 const groupClassName = 'flex min-w-0 flex-1 items-stretch overflow-hidden rounded border border-border-strong bg-surface ring-blue-300 focus-within:ring';
 const groupInputClassName = 'min-w-0 flex-1 bg-transparent px-3 py-2 text-sm font-semibold tabular-nums text-fg outline-none placeholder:font-normal placeholder:text-fg-faint';
 const chipClassName = 'flex shrink-0 items-center whitespace-nowrap bg-surface-2 px-3 text-xs font-semibold text-fg-muted';
+// The numbers the user typed (amount, rates, commission %) inside the breakdown: larger and
+// brighter than the faint formula text around them, so they can be checked at a glance.
+const inputNumberClassName = 'text-base font-semibold tabular-nums text-fg';
 const stepperButtonClassName =
  'flex h-5 w-7 items-center justify-center bg-surface text-fg-muted transition hover:bg-surface-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface';
 
@@ -127,7 +130,11 @@ function RateEquation({
  );
 }
 
-function BreakdownRow({ label, formula, value, tone, total }: { label: string; formula?: string; value: string; tone?: string; total?: boolean }) {
+function InputNumber({ children }: { children: string }) {
+ return <span className={inputNumberClassName}>{children}</span>;
+}
+
+function BreakdownRow({ label, formula, value, tone, total }: { label: ReactNode; formula?: ReactNode; value: string; tone?: string; total?: boolean }) {
  return (
   <div className={`flex items-center justify-between gap-3 ${total ? 'mt-1 border-t border-border pt-3' : ''}`}>
    {/* The formula sits on its own line: mixing an LTR "100,000 ÷ 3.8" into the same line as
@@ -277,9 +284,27 @@ export default function PriceCalculatorSection({ currencies }: PriceCalculatorSe
  const signedMoney = (n: number, code: string) => `${n < 0 ? '−' : '+'}${money(Math.abs(n), code)}`;
  const opOf = (quote: RateQuote, toBridge: boolean) => ((quote === 'bridge-per-unit') === toBridge ? '×' : '÷');
  const rateValid = Number.isFinite(rateValue) && rateValue > 0;
- const toBridgeFormula = rateValid && hasAmount ? `${fmtNum(amountValue, 2)} ${opOf(quoteOf(foreignRate), true)} ${fmtNum(rateValue, 6)}` : undefined;
- const toMainFormula = `${opOf(quoteOf(mainRate), false)} ${fmtNum(mainRateValue, 6)}`;
- const pctLabel = ltrIsolate(`${commissionDeduct ? '−' : '+'}${commissionMagnitude}%`);
+ const toBridgeFormula =
+  rateValid && hasAmount ? (
+   <>
+    <InputNumber>{fmtNum(amountValue, 2)}</InputNumber> {opOf(quoteOf(foreignRate), true)} <InputNumber>{fmtNum(rateValue, 6)}</InputNumber>
+   </>
+  ) : undefined;
+ const toMainFormula = (
+  <>
+   {opOf(quoteOf(mainRate), false)} <InputNumber>{fmtNum(mainRateValue, 6)}</InputNumber>
+  </>
+ );
+ // Split the translated label around {{pct}} so the percentage can be styled as an input.
+ const PCT_SLOT = '\u0000';
+ const [commissionLabelBefore, commissionLabelAfter = ''] = t('price_calculator_commission_amount', { pct: PCT_SLOT }).split(PCT_SLOT);
+ const commissionLabel = (
+  <>
+   {commissionLabelBefore}
+   <span dir="ltr" className={inputNumberClassName}>{`${commissionDeduct ? '−' : '+'}${commissionMagnitude}%`}</span>
+   {commissionLabelAfter}
+  </>
+ );
  const route = (direct ? [foreignCode, mainCode] : [foreignCode, bridge, mainCode]).join(' → ');
 
  return (
@@ -428,7 +453,7 @@ export default function PriceCalculatorSection({ currencies }: PriceCalculatorSe
         )}
         {hasCommission ? (
          <BreakdownRow
-          label={t('price_calculator_commission_amount', { pct: pctLabel })}
+          label={commissionLabel}
           value={signedMoney(result.commissionBridge, bridge)}
           tone={result.commissionBridge < 0 ? 'text-bad-text' : 'text-good-text'}
          />
