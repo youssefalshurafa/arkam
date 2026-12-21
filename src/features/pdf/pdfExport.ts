@@ -597,6 +597,75 @@ ${pdfSettings.showFooter ? `<div class="footer">www.arkam.app &middot; ${t('expo
 </html>`;
 }
 
+/**
+ * Runs inside the printed overview document so a balance card doesn't split across two pages.
+ * A card that would have to shrink below TWO_COLUMNS_BELOW in one column first goes "wide":
+ * full width, with its rows in two columns. Then any card still too tall is shrunk (by
+ * lowering its --s scale) until it fits on one page.
+ * A card in the first row has to fit under the page-1 header, and one in the last row has to
+ * leave room for the footer. The page is a US Letter sheet (279.4mm, the shorter of Letter
+ * and A4) less the 10mm @page margins, so it fits either paper. It runs again on load, when
+ * web fonts finish loading and right before printing, since each can change the heights.
+ */
+const OVERVIEW_FIT_SCRIPT = `<script>
+(function () {
+ var PAGE_HEIGHT = (279.4 - 20) * 96 / 25.4 - 6;
+ var TWO_COLUMNS_BELOW = 0.6;
+ // Smaller than this is unreadable on paper; a card that would need it breaks across pages instead.
+ var MIN_SCALE = 0.35;
+ // The height each card may take: a page, less the header above the first row and the footer below the last.
+ function targets(grid, cards) {
+  var bodyRect = document.body.getBoundingClientRect();
+  var gridRect = grid.getBoundingClientRect();
+  var above = gridRect.top - bodyRect.top;
+  var below = bodyRect.bottom - gridRect.bottom;
+  var tops = cards.map(function (card) { return card.getBoundingClientRect().top; });
+  var firstTop = Math.min.apply(null, tops);
+  var lastTop = Math.max.apply(null, tops);
+  return tops.map(function (top) {
+   return PAGE_HEIGHT - (top - firstTop < 1 ? above : 0) - (lastTop - top < 1 ? below : 0);
+  });
+ }
+ function fit() {
+  var grid = document.querySelector('.grid');
+  if (!grid) return;
+  var cards = Array.prototype.slice.call(grid.querySelectorAll('.card'));
+  if (!cards.length) return;
+  cards.forEach(function (card) {
+   card.style.setProperty('--s', '1');
+   card.style.breakInside = '';
+   card.classList.remove('wide');
+  });
+  var limits = targets(grid, cards);
+  cards.forEach(function (card, i) {
+   if (card.getBoundingClientRect().height * TWO_COLUMNS_BELOW > limits[i]) card.classList.add('wide');
+  });
+  // A wide card takes a row of its own, which moves the cards around it, so measure again.
+  limits = targets(grid, cards);
+  cards.forEach(function (card, i) {
+   var target = limits[i];
+   var scale = 1;
+   var height = card.getBoundingClientRect().height;
+   for (var step = 0; step < 8 && height > target && scale > MIN_SCALE; step++) {
+    scale = Math.max(MIN_SCALE, scale * (target / height) * 0.99);
+    card.style.setProperty('--s', String(scale));
+    height = card.getBoundingClientRect().height;
+   }
+   // Too long even at the smallest size: it will split anyway, so let it start right where it
+   // is instead of being pushed whole to the next page and leaving a gap behind it.
+   if (height > target) card.style.breakInside = 'auto';
+  });
+ }
+ fit();
+ window.addEventListener('load', fit);
+ window.addEventListener('beforeprint', fit);
+ if (document.fonts) {
+  document.fonts.ready.then(fit);
+  document.fonts.addEventListener('loadingdone', fit);
+ }
+})();
+</script>`;
+
 /** One overview balance card, flattened to plain data for the PDF/print builder. */
 export type OverviewPdfCard = {
  orgName: string;
@@ -679,7 +748,12 @@ export function generateOverviewCardsHtml(ctx: PdfContext, params: { cards: Over
     (row striping, highlighted cells, meta cards) unless the user manually checks
     "Background graphics" in the print dialog — this forces them to always render. */
  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+ /* Pinned margins, so the fit script below knows how tall a printed page is. */
+ @page { margin: 10mm; }
  body { font-family: ${pdfSettings.fontFamily}; font-size: ${pdfSettings.fontSize}px; color: #1e293b; padding: 32px; }
+ /* On screen the popup is laid out at an A4 page's printable width (the narrower of A4 and
+    Letter), so the card heights the fit script measures are the heights that will print. */
+ @media screen { body { width: 190mm; margin: 0 auto; } }
  .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #1e293b; padding-bottom: 12px; margin-bottom: 20px; }
  .header-left { display: flex; align-items: center; gap: 14px; }
  .brand-logo { height: 54px; width: auto; }
@@ -693,21 +767,28 @@ export function generateOverviewCardsHtml(ctx: PdfContext, params: { cards: Over
     (few clients) stays short rather than being stretched to match a tall neighbor in the same
     row. */
  .grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
- .card { flex: 0 0 calc(50% - 8px); max-width: calc(50% - 8px); display: flex; flex-direction: column; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; break-inside: avoid; }
- .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #f1f5f9; border-bottom: 1px solid #e2e8f0; padding: 8px 12px; }
- .card-head .org { font-size: ${pdfSettings.headFontSize}px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; font-weight: 600; }
- .card-head .cur { font-size: ${pdfSettings.headFontSize}px; font-weight: 700; }
- .card-body { padding: 4px 12px; }
- .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 5px 0; border-bottom: 1px solid #f1f5f9; }
+ /* --s is the card's fit-to-page scale (1 = normal size). Every font size and padding inside
+    a card is multiplied by it, so the fit script at the bottom can shrink a card that is too
+    tall to print on one page without touching its width or its neighbours. */
+ .card { --s: 1; font-size: calc(${pdfSettings.fontSize}px * var(--s)); flex: 0 0 calc(50% - 8px); max-width: calc(50% - 8px); display: flex; flex-direction: column; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; break-inside: avoid; }
+ .card-head { display: flex; justify-content: space-between; align-items: center; gap: calc(8px * var(--s)); background: #f1f5f9; border-bottom: 1px solid #e2e8f0; padding: calc(8px * var(--s)) calc(12px * var(--s)); }
+ .card-head .org { font-size: calc(${pdfSettings.headFontSize}px * var(--s)); text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; font-weight: 600; }
+ .card-head .cur { font-size: calc(${pdfSettings.headFontSize}px * var(--s)); font-weight: 700; }
+ .card-body { padding: calc(4px * var(--s)) calc(12px * var(--s)); }
+ .row { display: flex; justify-content: space-between; align-items: center; gap: calc(12px * var(--s)); padding: calc(5px * var(--s)) 0; border-bottom: 1px solid #f1f5f9; }
  .row:last-child { border-bottom: none; }
+ /* A card too long for one column (set by the fit script): full width, rows in two columns. */
+ .card.wide { flex-basis: 100%; max-width: 100%; }
+ .card.wide .card-body { column-count: 2; column-gap: calc(28px * var(--s)); column-rule: 1px solid #e2e8f0; }
+ .card.wide .row { break-inside: avoid; }
  .row .name { color: #334155; }
  .row .bal { font-variant-numeric: tabular-nums; font-weight: 500; }
  .row.muted { color: #94a3b8; font-style: italic; justify-content: center; }
- .card-total { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 8px 12px; }
- .card-total .ct-label { font-size: calc(${pdfSettings.fontSize}px - 2px); text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; font-weight: 600; }
+ .card-total { display: flex; justify-content: space-between; align-items: center; gap: calc(12px * var(--s)); background: #f8fafc; border-top: 1px solid #e2e8f0; padding: calc(8px * var(--s)) calc(12px * var(--s)); }
+ .card-total .ct-label { font-size: calc((${pdfSettings.fontSize}px - 2px) * var(--s)); text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; font-weight: 600; }
  .card-total .ct-value { font-weight: 700; font-variant-numeric: tabular-nums; }
- .converted { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #eff6ff; border-top: 1px solid #bfdbfe; padding: 8px 12px; }
- .converted .rate { font-size: calc(${pdfSettings.fontSize}px - 2px); color: #2563eb; }
+ .converted { display: flex; justify-content: space-between; align-items: center; gap: calc(12px * var(--s)); background: #eff6ff; border-top: 1px solid #bfdbfe; padding: calc(8px * var(--s)) calc(12px * var(--s)); }
+ .converted .rate { font-size: calc((${pdfSettings.fontSize}px - 2px) * var(--s)); color: #2563eb; }
  .converted .conv-total { font-weight: 700; font-variant-numeric: tabular-nums; }
  .pos { color: #059669; }
  .neg { color: #dc2626; }
@@ -725,6 +806,7 @@ export function generateOverviewCardsHtml(ctx: PdfContext, params: { cards: Over
 </div>
 ${cards.length > 0 ? `<div class="grid">${cardHtml}</div>` : `<div class="empty">${esc(t('overview_no_balances'))}</div>`}
 ${pdfSettings.showFooter ? `<div class="footer">www.arkam.app &middot; ${t('export_generated_on')} ${exportDate}</div>` : ''}
+${OVERVIEW_FIT_SCRIPT}
 </body>
 </html>`;
 }
