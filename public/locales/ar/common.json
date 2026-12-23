@@ -827,7 +827,7 @@
  "reconcile_reorder_changes_balance": "سيؤدي نقل هذا السطر إلى تغيير رصيد مطابَق:",
  "reconcile_reorder_changes_balance_note": "سيتم تحديث سطر المطابقة ✓ ليطابق السطور التي صارت فوقه.",
  "ledger_drag_date_change_title": "تغيير تاريخ هذه المعاملة؟",
- "ledger_drag_date_change_message": "لقد أفلتَّ هذا السطر في يوم آخر. سيتغيّر تاريخه من {{from}} إلى {{to}}.",
+ "ledger_drag_date_change_message": "سينتقل هذا السطر إلى يوم آخر. سيتغيّر تاريخه من {{from}} إلى {{to}}.",
  "ledger_drag_date_change_message_many": "لقد أفلتَّ {{count}} سطور في يوم آخر. ستتغيّر تواريخها إلى {{to}}.",
  "ledger_drag_date_change_note": "إعادة الترتيب تغيّر موضع السطر فقط في العادة — أمّا هذا فيغيّر أيضاً التاريخ المحفوظ في المعاملة.",
  "ledger_drag_date_change_confirm": "انقل وغيّر التاريخ",

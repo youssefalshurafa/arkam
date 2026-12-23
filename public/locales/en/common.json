@@ -825,7 +825,7 @@
  "reconcile_reorder_changes_balance": "Moving this row changes a reconciled balance:",
  "reconcile_reorder_changes_balance_note": "The ✓ line will be updated to match the rows now above it.",
  "ledger_drag_date_change_title": "Change this transaction's date?",
- "ledger_drag_date_change_message": "You dropped this row on a different day. Its date changes from {{from}} to {{to}}.",
+ "ledger_drag_date_change_message": "This row is moving to a different day. Its date changes from {{from}} to {{to}}.",
  "ledger_drag_date_change_message_many": "You dropped {{count}} rows on a different day. Their dates change to {{to}}.",
  "ledger_drag_date_change_note": "Reordering normally only moves a row's position — this also rewrites the date stored on the transaction.",
  "ledger_drag_date_change_confirm": "Move and change the date",

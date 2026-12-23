@@ -114,7 +114,9 @@ type LedgerSectionProps = {
   pagedEntries: ClientLedgerEntry[],
   entryIdx: number,
  ) => void;
- onLedgerRowDrop: (draggedKeys: string[], targetKey: string, dropHalf: 'top' | 'bottom', accountId: number) => void;
+ // onApplied runs in the same tick as the optimistic reorder, i.e. only once every confirmation
+ // the move needed has been answered yes; the promise settles once the drop is done or abandoned.
+ onLedgerRowDrop: (draggedKeys: string[], targetKey: string, dropHalf: 'top' | 'bottom', accountId: number, onApplied?: () => void) => Promise<void>;
  onSaveAllLedger: (ledger: ClientAccountLedger) => void;
  onSaveLedgerRow: (transactionId: number, ledgerAccountId: number) => void;
  onSaveAllEditingLedgerRows: () => void;
@@ -713,13 +715,20 @@ export default function LedgerSection(props: LedgerSectionProps) {
  //
  // Everything here is expressed as a drop, so it goes through the very same reorder engine as the
  // drag (onLedgerRowDrop): same same-day re-positioning (this ledger's side only — the
- // counterparty's order is untouched), same reconciliation guard, same
- // optimistic update. These moves are deliberately kept WITHIN one calendar day: a drag can cross
- // days because the user aims at a specific row on a specific date and is asked to confirm the
- // date change, whereas "move down"/"move to end of day" name no date at all and must not quietly
- // re-date a row. So each of the four resolves to a target sharing this row's date, or to null,
- // which renders the menu item greyed out rather than letting a click do nothing at all.
- type LedgerRowMove = { targetKey: string; half: DragHalf; newIndex: number };
+ // counterparty's order is untouched), same reconciliation guard, same optimistic update, and the
+ // same date-change confirmation when the row lands on another day.
+ //
+ // Move up / Move down always trade places with the row next to it on screen. When that neighbour
+ // is on another date, the row takes the neighbour's date, exactly as dropping it there would —
+ // and, as with that drop, only after the user has been shown both dates and said yes. Without
+ // this, the last row of a day could never be pushed past the next day's first row, which is the
+ // only way to send it onto the next page when a page boundary falls between two days.
+ // "Start/end of day" stay within this row's own date: they name a day, and it is this one.
+ //
+ // A move resolves to null when there is nowhere for it to go (top or bottom of the ledger, or a
+ // destination day the past-edit lock forbids), which renders the menu item greyed out rather
+ // than letting a click do nothing at all.
+ type LedgerRowMove = { targetKey: string; half: DragHalf; newIndex: number; crossesDay: boolean };
  const ledgerRowMoves = (entry: ClientLedgerEntry, ledger: ClientAccountLedger) => {
   const visible = visibleLedgerEntries(ledger.entries);
   const index = visible.findIndex((e) => e.transactionId === entry.transactionId);
@@ -737,26 +746,48 @@ export default function LedgerSection(props: LedgerSectionProps) {
   // a raw, possibly out-of-range value; absent means "the last page").
   const totalPages = Math.max(1, Math.ceil(visible.length / ledgerPageSize));
   const currentPage = Math.max(1, Math.min(ledgerPageState[ledger.accountId] ?? 99999, totalPages));
-  const move = (targetIndex: number, half: DragHalf): LedgerRowMove | null =>
-   targetIndex === index ? null : { targetKey: keyOf(visible[targetIndex]), half, newIndex: targetIndex };
+  const move = (targetIndex: number, half: DragHalf): LedgerRowMove | null => {
+   if (targetIndex === index || targetIndex < 0 || targetIndex >= visible.length) return null;
+   const target = visible[targetIndex];
+   const crossesDay = !isSameDay(target);
+   // The row's own day is already behind rowLocked in the menu; a day it would move INTO answers
+   // to the same lock (onLedgerRowDrop would refuse it), so grey the item out up front.
+   if (crossesDay && lockPastEditsEnabled && isBeforeToday(target.createdAt)) return null;
+   return { targetKey: keyOf(target), half, newIndex: targetIndex, crossesDay };
+  };
   return {
    currentPage,
-   up: index > firstOfDay ? move(index - 1, 'top') : null,
-   down: index < lastOfDay ? move(index + 1, 'bottom') : null,
+   up: move(index - 1, 'top'),
+   down: move(index + 1, 'bottom'),
    dayStart: move(firstOfDay, 'top'),
    dayEnd: move(lastOfDay, 'bottom'),
   };
  };
 
- // Applies one of those moves. onLedgerRowDrop's optimistic setTransactions runs synchronously
- // for a same-day move (its reconciliation confirm short-circuits), so the reorder, the page
- // switch and the scroll request all batch into a single render — the row never appears to move
- // twice.
+ // Applies one of those moves. The page switch and the scroll request ride on onLedgerRowDrop's
+ // onApplied, which it calls in the same synchronous run as its optimistic reorder — so all three
+ // batch into a single render and the row never appears to move twice. For a same-day move that
+ // happens straight away; for one that changes the date it waits on the confirmation, and a "no"
+ // leaves the ledger on the page it was on.
+ //
+ // While that confirmation is open, Alt+↑/↓ is ignored (see below): a second press would queue a
+ // second dialog for a move worked out from the ledger as it stood before the first one.
+ const rowMoveAwaitingConfirmRef = useRef(false);
  const moveLedgerRow = (rowKey: string, ledger: ClientAccountLedger, currentPage: number, move: LedgerRowMove) => {
-  void onLedgerRowDrop([rowKey], move.targetKey, move.half, ledger.accountId);
-  const newPage = Math.floor(move.newIndex / ledgerPageSize) + 1;
-  if (newPage !== currentPage) setLedgerPageState((prev) => ({ ...prev, [ledger.accountId]: newPage }));
-  setPendingLedgerScrollTarget({ rowKey, kind: 'moved' });
+  if (move.crossesDay) rowMoveAwaitingConfirmRef.current = true;
+  const followRow = () => {
+   rowMoveAwaitingConfirmRef.current = false;
+   const newPage = Math.floor(move.newIndex / ledgerPageSize) + 1;
+   if (newPage !== currentPage) setLedgerPageState((prev) => ({ ...prev, [ledger.accountId]: newPage }));
+   setPendingLedgerScrollTarget({ rowKey, kind: 'moved' });
+  };
+  const drop = onLedgerRowDrop([rowKey], move.targetKey, move.half, ledger.accountId, followRow);
+  // Declined or refused: the drop returns without ever calling followRow.
+  if (move.crossesDay) {
+   void drop.finally(() => {
+    rowMoveAwaitingConfirmRef.current = false;
+   });
+  }
  };
 
  // Alt+↑ / Alt+↓ on a single-selected row, so a run of moves doesn't mean reopening the context
@@ -767,6 +798,7 @@ export default function LedgerSection(props: LedgerSectionProps) {
   if (selectedLedgerEntryKeys.size !== 1) return;
   const onKeyDown = (event: KeyboardEvent) => {
    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+   if (rowMoveAwaitingConfirmRef.current) return;
    const target = event.target as HTMLElement | null;
    if (target?.isContentEditable || (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName))) return;
    const [rowKey] = [...selectedLedgerEntryKeys];
@@ -2213,9 +2245,9 @@ export default function LedgerSection(props: LedgerSectionProps) {
                     // ones a drag can't reach because the destination is on another page.
                     //
                     // Behind the same lock as Edit, since re-ordering a past day counts as a past edit.
-                    // Each item is greyed out when there is nowhere legal for it to go: a move only
-                    // ever reorders rows WITHIN one calendar day, so a row already at the top or
-                    // bottom of its date group has no up/down neighbour to trade places with.
+                    // Each item is greyed out when there is nowhere legal for it to go (see
+                    // ledgerRowMoves): up/down may cross into the neighbouring day, after the same
+                    // date-change confirmation a drag shows; start/end of day stay on this row's date.
                     const openMoveMenu = (event: ReactMouseEvent) => {
                      // The row itself opens the actions menu on right-click; without this the
                      // handle's menu would be replaced by the row's as the event bubbled up.
