@@ -824,7 +824,7 @@
  "reconcile_reorder_changes_balance": "Déplacer cette ligne modifie un solde rapproché :",
  "reconcile_reorder_changes_balance_note": "La ligne ✓ sera mise à jour pour correspondre aux lignes désormais au-dessus.",
  "ledger_drag_date_change_title": "Changer la date de cette transaction ?",
- "ledger_drag_date_change_message": "Vous avez déposé cette ligne sur un autre jour. Sa date passe du {{from}} au {{to}}.",
+ "ledger_drag_date_change_message": "Cette ligne change de jour : sa date passe du {{from}} au {{to}}.",
  "ledger_drag_date_change_message_many": "Vous avez déposé {{count}} lignes sur un autre jour. Leurs dates passent au {{to}}.",
  "ledger_drag_date_change_note": "Réordonner ne fait normalement que déplacer une ligne — ceci réécrit aussi la date enregistrée sur la transaction.",
  "ledger_drag_date_change_confirm": "Déplacer et changer la date",

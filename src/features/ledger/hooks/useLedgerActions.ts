@@ -1209,7 +1209,10 @@ function onEditLedgerEntries(keys: Iterable<string>) {
  }
 }
 
-async function onLedgerRowDrop(draggedKeys: string[], targetKey: string, dropHalf: 'top' | 'bottom', accountId: number) {
+// onApplied is called right after the optimistic reorder below, in the same synchronous run, so a
+// caller's own follow-up state (the Move menu's page switch and scroll) batches into the render that
+// shows the row in its new place — and never happens at all when a confirmation is declined.
+async function onLedgerRowDrop(draggedKeys: string[], targetKey: string, dropHalf: 'top' | 'bottom', accountId: number, onApplied?: () => void) {
  const ledger = selectedClientLedgers.find((l) => l.accountId === accountId);
  if (!ledger || !accountingApi) return;
  const currentOrder = ledger.entries.map((e) => `${e.transactionId}:${accountId}`);
@@ -1450,6 +1453,7 @@ async function onLedgerRowDrop(draggedKeys: string[], targetKey: string, dropHal
    }),
   );
  }
+ onApplied?.();
 
  try {
   // Re-dated rows first: updateTransaction clears a row's positions when its date changes, so
